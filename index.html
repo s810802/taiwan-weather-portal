@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark" data-theme-mode="system" data-weather="sunny">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台灣即時氣象｜全台城市天氣與五日預報</title>
+  <meta name="description" content="即時查詢台灣各縣市當前氣象、降雨機率、未來五天最高最低溫圖表與城市 Google 地圖。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2338bdf8'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='%230f172a'/%3E%3Ccircle cx='28' cy='26' r='11' fill='url(%23g)'/%3E%3Cpath d='M22 46h23a10 10 0 0 0 1.4-19.9A13 13 0 0 0 21.5 28 9 9 0 0 0 22 46z' fill='%23f8fafc' fill-opacity='.92'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Fixed high-quality city background crossfade layers -->
+  <div class="backdrop-stage" aria-hidden="true">
+    <div id="city-bg-a" class="city-bg-layer active"></div>
+    <div id="city-bg-b" class="city-bg-layer"></div>
+
+    <!-- Weather atmosphere layer (Sunny / Cloudy / Rainy / Night) -->
+    <div id="weather-atmosphere" class="weather-atmosphere">
+      <div class="sun-rays-layer"></div>
+      <div class="clouds-layer">
+        <div class="cloud-puff cloud-1"></div>
+        <div class="cloud-puff cloud-2"></div>
+        <div class="cloud-puff cloud-3"></div>
+      </div>
+      <div class="lightning-flash"></div>
+    </div>
+
+    <!-- Real-time rain / snow / ambient particle canvas -->
+    <canvas id="weather-canvas" class="weather-canvas"></canvas>
+
+    <!-- Adaptive Dark / Light theme readability scrim -->
+    <div class="theme-scrim"></div>
+  </div>
+
+  <!-- Main Application Shell -->
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header glass-panel">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <circle cx="15" cy="14" r="6.5" fill="url(#brandSun)" />
+            <path d="M11 26.5h14.5a5.5 5.5 0 0 0 .8-10.94A7.5 7.5 0 0 0 11.8 16.5a5 5 0 0 0-.8 10z" fill="currentColor" fill-opacity="0.94" />
+            <defs>
+              <linearGradient id="brandSun" x1="9" y1="7" x2="22" y2="21" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FDE047" />
+                <stop offset="1" stop-color="#F97316" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">台灣即時氣象</span>
+          <div class="live-clock-bar" aria-live="polite">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="header-date" class="clock-date">載入日期中…</span>
+            <span class="clock-sep">·</span>
+            <span id="header-time" class="clock-time">--:--:--</span>
+            <span id="header-tz" class="clock-tz">台灣時間</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- City Search Bar -->
+      <div class="search-wrapper" role="search">
+        <div class="search-input-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            id="city-search-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="搜尋台灣城市、景點或全球城市（如：台北、花蓮、墾丁）"
+            aria-label="搜尋城市"
+            aria-autocomplete="list"
+            aria-controls="search-dropdown"
+            aria-expanded="false"
+          />
+          <button id="search-clear-btn" class="icon-inline-btn hidden" type="button" title="清除搜尋" aria-label="清除搜尋">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+          <button id="geo-locate-btn" class="icon-inline-btn" type="button" title="使用目前所在位置" aria-label="定位目前位置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+            </svg>
+          </button>
+        </div>
+        <div id="search-dropdown" class="search-dropdown hidden" role="listbox" aria-label="搜尋建議"></div>
+      </div>
+
+      <!-- Controls: Theme Switcher (Light / Dark / System) + Refresh -->
+      <div class="header-actions">
+        <div class="theme-switcher" role="radiogroup" aria-label="背景主題模式切換">
+          <button type="button" class="theme-btn" data-theme-option="light" role="radio" aria-checked="false" title="亮色背景">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <span>亮</span>
+          </button>
+          <button type="button" class="theme-btn" data-theme-option="dark" role="radio" aria-checked="false" title="暗色背景">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <span>暗</span>
+          </button>
+          <button type="button" class="theme-btn active" data-theme-option="system" role="radio" aria-checked="true" title="跟隨系統外觀設定">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+              <line x1="12" y1="17" x2="12" y2="21"></line>
+            </svg>
+            <span>系統</span>
+          </button>
+        </div>
+
+        <button id="refresh-btn" class="refresh-btn" type="button" title="重新取得最新氣象資料" aria-label="重新整理氣象資料">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Region Filter + Quick City Selector -->
+    <nav class="city-nav glass-panel" aria-label="台灣城市快速選擇">
+      <div class="region-tabs" id="region-tabs" role="tablist" aria-label="依區域篩選台灣縣市">
+        <button type="button" class="region-tab active" data-region="major" role="tab" aria-selected="true">主要城市</button>
+        <button type="button" class="region-tab" data-region="north" role="tab" aria-selected="false">北部</button>
+        <button type="button" class="region-tab" data-region="central" role="tab" aria-selected="false">中部</button>
+        <button type="button" class="region-tab" data-region="south" role="tab" aria-selected="false">南部</button>
+        <button type="button" class="region-tab" data-region="east" role="tab" aria-selected="false">東部</button>
+        <button type="button" class="region-tab" data-region="islands" role="tab" aria-selected="false">離島</button>
+        <button type="button" class="region-tab" data-region="all" role="tab" aria-selected="false">全部 22 縣市</button>
+      </div>
+      <div class="city-pills" id="city-pills"></div>
+    </nav>
+
+    <!-- Error / Notice Banner -->
+    <div id="status-banner" class="status-banner glass-panel hidden" role="alert">
+      <span id="status-banner-text"></span>
+      <button id="status-retry-btn" type="button" class="retry-btn">重試</button>
+    </div>
+
+    <!-- Main Dashboard Content -->
+    <main id="dashboard-main" class="dashboard-main">
+      <!-- Hero Current Weather Section -->
+      <section class="hero-grid" aria-label="當前即時氣象">
+        <!-- Primary Current Weather Card -->
+        <article class="hero-primary glass-panel">
+          <div class="hero-top-row">
+            <div class="city-heading">
+              <div class="city-title-line">
+                <h1 id="city-name">台北市</h1>
+                <span id="city-region-badge" class="region-badge">北部</span>
+                <span id="weather-category-pill" class="weather-category-pill sunny">
+                  <span class="cat-dot"></span>
+                  <span id="weather-category-text">晴天</span>
+                </span>
+              </div>
+              <p id="city-landmark" class="city-landmark">台北 101 與信義天際線</p>
+            </div>
+
+            <div class="hero-datetime-box">
+              <div id="hero-date" class="hero-date">--年--月--日</div>
+              <div id="hero-time" class="hero-time">--:--:--</div>
+            </div>
+          </div>
+
+          <div class="hero-center-row">
+            <div class="temp-showcase">
+              <div id="hero-weather-art" class="hero-weather-art" aria-hidden="true"></div>
+              <div class="temp-numbers">
+                <div class="current-temp-row">
+                  <span id="current-temp" class="current-temp">--</span>
+                  <span class="temp-unit">°C</span>
+                </div>
+                <div id="weather-desc" class="weather-desc">載入即時氣象中…</div>
+                <div class="temp-sub-meta">
+                  <span id="feels-like">體感 --°C</span>
+                  <span class="meta-dot">•</span>
+                  <span id="today-hi-lo">最高 --° / 最低 --°</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Highlighted Rain Probability Visual Card inside Hero -->
+            <div class="hero-rain-highlight">
+              <div class="rain-hl-header">
+                <span class="rain-hl-label">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+                  </svg>
+                  降雨機率
+                </span>
+                <span id="hero-pop-advice" class="rain-advice-tag">分析中</span>
+              </div>
+              <div class="rain-hl-value-row">
+                <span id="hero-pop-value" class="rain-hl-value">--%</span>
+                <span id="hero-pop-window" class="rain-hl-sub">未來 12 小時最高</span>
+              </div>
+              <div class="rain-bar-track" aria-hidden="true">
+                <div id="hero-pop-bar" class="rain-bar-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-footer-strip">
+            <span id="hero-updated-at" class="updated-meta">資料更新時間：--:--</span>
+            <span id="hero-photo-tag" class="photo-tag">固定高畫質城市實景背景</span>
+          </div>
+        </article>
+
+        <!-- Secondary Current Metrics Bento Grid -->
+        <aside class="metrics-grid" aria-label="詳細氣象指標">
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-humidity" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+                </svg>
+              </span>
+              <span class="metric-label">相對濕度</span>
+            </div>
+            <div id="metric-humidity" class="metric-value">--%</div>
+            <div id="metric-humidity-note" class="metric-note">舒適度評估中</div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-wind" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"></path>
+                </svg>
+              </span>
+              <span class="metric-label">風速與風向</span>
+            </div>
+            <div id="metric-wind" class="metric-value">-- m/s</div>
+            <div id="metric-wind-dir" class="metric-note">--</div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-clouds" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+                </svg>
+              </span>
+              <span class="metric-label">雲量覆蓋</span>
+            </div>
+            <div id="metric-clouds" class="metric-value">--%</div>
+            <div id="metric-clouds-note" class="metric-note">天空狀態</div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-visibility" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </span>
+              <span class="metric-label">能見度</span>
+            </div>
+            <div id="metric-visibility" class="metric-value">-- km</div>
+            <div id="metric-visibility-note" class="metric-note">視野清晰度</div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-pressure" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <path d="M12 7v5l3 2"></path>
+                </svg>
+              </span>
+              <span class="metric-label">大氣壓力</span>
+            </div>
+            <div id="metric-pressure" class="metric-value">-- hPa</div>
+            <div id="metric-pressure-note" class="metric-note">海平面氣壓</div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-head">
+              <span class="metric-icon icon-sun" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 18a5 5 0 0 0-10 0"></path>
+                  <line x1="12" y1="9" x2="12" y2="2"></line>
+                  <line x1="4.22" y1="10.22" x2="5.64" y2="11.64"></line>
+                  <line x1="1" y1="18" x2="3" y2="18"></line>
+                  <line x1="21" y1="18" x2="23" y2="18"></line>
+                  <line x1="18.36" y1="11.64" x2="19.78" y2="10.22"></line>
+                  <line x1="23" y1="22" x2="1" y2="22"></line>
+                </svg>
+              </span>
+              <span class="metric-label">日出 / 日落</span>
+            </div>
+            <div id="metric-sun" class="metric-value sun-pair">--:-- / --:--</div>
+            <div id="metric-daylight" class="metric-note">今日日照時間</div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- High / Low Temperature & Precipitation Interactive Chart -->
+      <section class="chart-section glass-panel" aria-label="未來五天最高最低溫與降雨機率圖表">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">最高溫／最低溫與降雨機率圖表</h2>
+            <p id="chart-subtitle" class="section-subtitle">未來五天每日氣溫變化曲線與降雨機率長條分佈</p>
+          </div>
+          <div class="chart-controls">
+            <div class="chart-legend" id="chart-legend">
+              <span class="legend-item"><i class="dot dot-high"></i>最高溫</span>
+              <span class="legend-item"><i class="dot dot-low"></i>最低溫</span>
+              <span class="legend-item"><i class="dot dot-pop"></i>降雨機率</span>
+            </div>
+            <div class="segmented-mini" role="tablist" aria-label="圖表時間尺度">
+              <button type="button" class="mini-tab active" data-chart-mode="5day" role="tab" aria-selected="true">未來 5 天</button>
+              <button type="button" class="mini-tab" data-chart-mode="24h" role="tab" aria-selected="false">24 小時趨勢</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-stage" id="chart-stage">
+          <svg id="temp-chart-svg" class="temp-chart-svg" viewBox="0 0 920 310" preserveAspectRatio="xMidYMid meet" role="img" aria-label="最高最低溫與降雨機率圖表"></svg>
+          <div id="chart-tooltip" class="chart-tooltip hidden" role="status"></div>
+        </div>
+      </section>
+
+      <!-- 5-Day Weather Forecast Cards -->
+      <section class="forecast-section glass-panel" aria-label="未來五天天氣預報">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">未來五天天氣預報</h2>
+            <p class="section-subtitle">每日代表天氣狀況、降雨機率及最高最低溫區間</p>
+          </div>
+        </div>
+        <div id="forecast-5day-grid" class="forecast-5day-grid"></div>
+      </section>
+
+      <!-- 24-Hour (3-Hour Interval) Strip -->
+      <section class="hourly-section glass-panel" aria-label="未來 24 小時逐三小時預報">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">逐三小時天氣預報</h2>
+            <p class="section-subtitle">掌握接下來 24 小時的氣溫與降雨變化</p>
+          </div>
+        </div>
+        <div id="hourly-strip" class="hourly-strip"></div>
+      </section>
+
+      <!-- City Google Map Section at the Bottom -->
+      <section class="map-section glass-panel" aria-label="城市 Google 地圖">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">
+              <span id="map-city-title">台北市</span> Google 地圖
+            </h2>
+            <p id="map-coords-text" class="section-subtitle">座標：25.0330° N, 121.5654° E</p>
+          </div>
+          <a id="map-external-link" class="map-open-btn" href="https://www.google.com/maps?q=25.0330,121.5654" target="_blank" rel="noopener noreferrer">
+            <span>在 Google 地圖開啟</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+          </a>
+        </div>
+        <div class="map-frame-wrap">
+          <iframe
+            id="city-map-iframe"
+            title="城市 Google 地圖"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            allowfullscreen
+          ></iframe>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <p>氣象資料來源：<a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeatherMap API</a>（繁體中文・攝氏單位）｜城市實景攝影來源：Wikimedia Commons</p>
+      <p id="footer-city-credit" class="footer-credit"></p>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
